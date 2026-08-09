@@ -1,23 +1,24 @@
-# Meraki VPN Exclusion Manager
+# Meraki Config Tool
 
-A macOS-friendly PySide6 desktop application for viewing, importing, comparing,
-dry-running, and deploying **only** Cisco Meraki MX Local Internet Breakout VPN
-exclusion rules.
+A macOS PySide6 desktop application for managing Cisco Meraki MX Local Internet
+Breakout VPN exclusion rules — compare networks, copy rules, deploy changes, and
+create new networks from a template.
 
 The application does not modify uplink selection, firewall rules, SD-WAN internet
 policies, load balancing, or other MX settings.
 
 ## Safety model
 
-- The GUI reads the API key from `.env`; it never displays or logs the key.
+- The API key is loaded from `.env` at startup; it is never displayed or logged.
 - Deployment is disabled until a successful dry run has been reviewed.
 - Each network is compared independently.
 - Existing rules are preserved in the default `merge` mode.
 - Identical rules are skipped.
 - The live configuration is read again before every deployment.
 - A changed live fingerprint blocks deployment and requires a new dry run.
-- The update sends only `custom`, `majorApplications`, and (when enabled)
-  `applications`.
+- The update sends `custom`, `majorApplications`, and (when enabled) `applications`
+  via a direct HTTP PUT — the Meraki SDK silently drops `applications` so we bypass
+  it for that array only.
 - Networks deploy independently; one API failure does not stop later networks.
 
 ## Official API operations
@@ -87,17 +88,16 @@ In VS Code:
 2. Press `Command+Shift+P`.
 3. Select **Python: Select Interpreter**.
 4. Choose `.venv/bin/python`.
-5. Press **F5**, or run `python main.py` in the integrated terminal.
+5. Press **F5**, or run `python main_v1.py` in the integrated terminal.
 
 The included `.vscode` settings select the local virtual environment and enable
 pytest. They also inject `.env` into newly opened VS Code terminals.
 
-## First safe test
+## Running
 
 ```bash
 source .venv/bin/activate
-pytest
-python main.py
+python main_v1.py
 ```
 
 Then:
@@ -299,13 +299,14 @@ Use a current signed Python from python.org or Homebrew, then recreate `.venv`.
 ## Project structure
 
 ```text
-config/          Environment settings
-gui/             PySide6 windows, editor, and background workers
-meraki_client/   Narrow SDK wrapper, retry policy, API exceptions
-rules/           Models, normalization, parsing, and comparison
-services/        Dry-run, drift detection, and deployment workflow
-reporting/       Structured logging and summary export models
-samples/         CSV, JSON, and XLSX examples
-tests/           Mocked unit tests
-main.py          Application entry point
+config/          Environment settings (.env loader)
+gui/             PySide6 windows, panels, dialogs and background workers
+meraki_client/   SDK wrapper, retry policy, direct HTTP PUT for NBAR rules
+rules/           Models, normalization, parsing, and comparison engine
+services/        Dry-run, copy, compare, network creation and deploy workflow
+reporting/       Structured JSON logging and summary export
+samples/         CSV, JSON, and XLSX import examples
+tests/           Mocked unit tests (never contact Meraki)
+main_v1.py       Active entry point (sidebar UI, all features)
+main.py          Original tab-based entry point (prototype)
 ```
