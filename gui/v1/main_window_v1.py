@@ -94,9 +94,16 @@ class MainWindowV1(QMainWindow):
     # Emitted when the network list is refreshed so all panels can update
     networks_changed = Signal(list)
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        app_name: str = "Meraki Config Tool",
+        show_credits: bool = True,
+    ) -> None:
         super().__init__()
         self._settings = settings
+        self._app_name = app_name
+        self._show_credits = show_credits
         self._logger = configure_logging(settings.log_path)
         self._pool = QThreadPool.globalInstance()
         self._active_workers: set[Worker] = set()
@@ -113,10 +120,9 @@ class MainWindowV1(QMainWindow):
         self._networks: list[dict] = []
         self._current_org_id: str | None = None
         self._current_org_name: str = ""
-        # Incremented on every org-switch or new-session; guards stale worker callbacks
         self._session_token: int = 0
 
-        self.setWindowTitle("Meraki Config Tool")
+        self.setWindowTitle(app_name)
         self.resize(1280, 820)
         self.setMinimumSize(1000, 640)
         self.setStyleSheet(APP_STYLE)
@@ -166,9 +172,11 @@ class MainWindowV1(QMainWindow):
         lay.setContentsMargins(0, 16, 0, 16)
         lay.setSpacing(0)
 
-        app_title = QLabel("Meraki Config")
+        # Split app_name into two lines for sidebar (first word / rest)
+        parts = self._app_name.split(" ", 1)
+        app_title = QLabel(parts[0])
         app_title.setObjectName("app-title")
-        app_version = QLabel("Tool")
+        app_version = QLabel(parts[1] if len(parts) > 1 else "")
         app_version.setObjectName("app-version")
         lay.addWidget(app_title)
         lay.addWidget(app_version)
@@ -186,32 +194,30 @@ class MainWindowV1(QMainWindow):
 
         lay.addStretch()
 
-        # New Session button — reconnects and reloads .env without restarting
+        # New Session button
         new_session_btn = QPushButton("  🔄  New Session")
         new_session_btn.setObjectName("nav")
-        new_session_btn.setToolTip(
-            "Disconnect and reconnect.\n"
-            "Edit your .env API key first if you need to switch credentials."
-        )
+        new_session_btn.setToolTip("Disconnect and reconnect with a new API key.")
         new_session_btn.clicked.connect(self._new_session)
         lay.addWidget(new_session_btn)
 
-        # Mini connection indicator at bottom of sidebar
+        # Mini connection indicator
         self._sidebar_conn = QLabel("⬤  Connecting…")
         self._sidebar_conn.setObjectName("app-version")
         self._sidebar_conn.setContentsMargins(16, 0, 0, 8)
         lay.addWidget(self._sidebar_conn)
 
-        # About section
-        sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet("color: #334155; background-color: #334155; max-height: 1px;")
-        lay.addWidget(sep)
-        for line in ("Created by Shay Iqbal", "Technical Leader, CX", "Cisco"):
-            lbl = QLabel(line)
-            lbl.setObjectName("app-version")
-            lbl.setContentsMargins(16, 2, 16, 2)
-            lay.addWidget(lbl)
+        # Credits section — only shown in the internal (non-client) version
+        if self._show_credits:
+            sep = QFrame()
+            sep.setFrameShape(QFrame.Shape.HLine)
+            sep.setStyleSheet("color: #334155; background-color: #334155; max-height: 1px;")
+            lay.addWidget(sep)
+            for line in ("Created by Shay Iqbal", "Technical Leader, CX", "Cisco"):
+                lbl = QLabel(line)
+                lbl.setObjectName("app-version")
+                lbl.setContentsMargins(16, 2, 16, 2)
+                lay.addWidget(lbl)
         lay.addSpacing(8)
 
         return sidebar
@@ -389,18 +395,39 @@ class MainWindowV1(QMainWindow):
         )
 
     def _new_session(self) -> None:
-        """Disconnect, reload .env, and reconnect — no app restart needed."""
-        answer = QMessageBox.question(
-            self,
-            "New Session",
-            "Start a new session?\n\n"
-            "All current state will be cleared and the app will reconnect "
-            "to the Meraki Dashboard.\n\n"
-            "If you updated your API key in .env, changes will take effect now.",
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        self._session_token += 1  # invalidate every in-flight worker at once
+        """Disconnect and reconnect with a new API key (or reload .env in dev mode)."""
+        # Client build (no .env): show the API key dialog again
+        if not self._show_credits:
+            from main_client import ApiKeyDialog
+            dlg = ApiKeyDialog(self)
+            if dlg.exec() != dlg.DialogCode.Accepted:
+                return
+            new_key = dlg.validated_key()
+            if not new_key:
+                return
+            self._settings = Settings(
+                api_key=new_key,
+                max_retries=self._settings.max_retries,
+                retry_base_seconds=self._settings.retry_base_seconds,
+                early_access=self._settings.early_access,
+            )
+        else:
+            answer = QMessageBox.question(
+                self,
+                "New Session",
+                "Start a new session?\n\n"
+                "All current state will be cleared and the app will reconnect "
+                "to the Meraki Dashboard.\n\n"
+                "If you updated your API key in .env, changes will take effect now.",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            try:
+                self._settings = Settings.load()
+            except Exception:
+                pass
+
+        self._session_token += 1
         self._client = None
         self._workflow = None
         self._copy_service = None
@@ -420,12 +447,7 @@ class MainWindowV1(QMainWindow):
         self._sidebar_conn.setText("⬤  Connecting…")
         self.networks_changed.emit([])
         self.statusBar().showMessage("Starting new session…")
-        self.log_activity("New session started — reloading credentials and reconnecting.", "INFO")
-        # Reload .env so a new API key takes effect immediately
-        try:
-            self._settings = Settings.load()
-        except Exception:
-            pass
+        self.log_activity("New session started — reconnecting.", "INFO")
         self._connect()
 
     def _on_networks(self, networks: list[dict]) -> None:
