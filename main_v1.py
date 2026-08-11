@@ -8,11 +8,12 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from config.settings import Settings
+from config.settings import Settings, user_data_dir
 from gui.v1.main_window_v1 import MainWindowV1
 
-_CRASH_LOG = Path("logs/crash.log")
-_FAULT_LOG  = Path("logs/faulthandler.log")
+_LOG_DIR   = user_data_dir() / "logs"
+_CRASH_LOG = _LOG_DIR / "crash.log"
+_FAULT_LOG = _LOG_DIR / "faulthandler.log"
 
 
 class _App(QApplication):
