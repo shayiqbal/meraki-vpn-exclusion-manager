@@ -1,11 +1,13 @@
 # Meraki Config Tool
 
-A macOS PySide6 desktop application for managing Cisco Meraki MX Local Internet
-Breakout VPN exclusion rules — compare networks, copy rules, deploy changes, and
-create new networks from a template.
+A macOS PySide6 desktop application for managing Cisco Meraki MX networks.
 
-The application does not modify uplink selection, firewall rules, SD-WAN internet
-policies, load balancing, or other MX settings.
+Core features: compare VPN exclusion rules across networks, copy rules and Group
+Policies to multiple networks, deploy Local Breakout changes, and create new
+networks from a template.
+
+The application does not modify uplink selection, SD-WAN internet policies, load
+balancing, or other MX settings unless you explicitly use the New Network wizard.
 
 ## Safety model
 
@@ -20,6 +22,23 @@ policies, load balancing, or other MX settings.
   via a direct HTTP PUT — the Meraki SDK silently drops `applications` so we bypass
   it for that array only.
 - Networks deploy independently; one API failure does not stop later networks.
+
+## Group Policy copy
+
+The **Group Policies** wizard (sidebar → 🗂 Group Policies) lets you:
+
+1. Select a source network and load its group policies.
+2. Check the policies you want to copy.
+3. Select one or more destination networks.
+4. Review the preview — each policy is shown as `[NEW]` (will be created) or
+   `[EXISTS]` (already present on the destination, will be skipped).
+5. Type `CONFIRM` and click Deploy.
+6. Review results: `ADDED` and `ALREADY EXISTED` sections per network.
+   Export to CSV or Excel.
+
+Identity is matched by policy name (case-insensitive). Existing policies are
+never overwritten. The `groupPolicyId` is stripped before creation — Meraki
+assigns its own ID per network.
 
 ## Official API operations
 
@@ -166,9 +185,9 @@ structured JSON source values.
 {
   "exportMetadata": {
     "organizationId": "947101",
-    "organizationName": "Graybar",
-    "networkId": "L_585467951558195700",
-    "networkName": "31-GHIL"
+    "organizationName": "My Organization",
+    "networkId": "L_123456789012345678",
+    "networkName": "Site-01"
   },
   "mode": "merge",
   "localInternetBreakout": {
@@ -303,7 +322,12 @@ config/          Environment settings (.env loader)
 gui/             PySide6 windows, panels, dialogs and background workers
 meraki_client/   SDK wrapper, retry policy, direct HTTP PUT for NBAR rules
 rules/           Models, normalization, parsing, and comparison engine
-services/        Dry-run, copy, compare, network creation and deploy workflow
+services/
+  copy_service.py           VPN exclusion copy logic
+  group_policy_service.py   Group Policy compare & copy logic
+  compare_service.py        Cross-network diff report
+  network_service.py        Network creation and config cloning
+  workflow.py               Dry-run and deployment workflow
 reporting/       Structured JSON logging and summary export
 samples/         CSV, JSON, and XLSX import examples
 tests/           Mocked unit tests (never contact Meraki)
